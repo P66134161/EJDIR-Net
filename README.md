@@ -4,33 +4,118 @@ PyTorch implementation for *Jitter Compensation in Pushbroom Satellite Imagery U
 
 EJDIR-Net takes one panchromatic patch and estimates line-to-line changes in roll and pitch. A geometric correction layer resamples the input, and a residual decoder refines the aligned image. At inference time the network needs only the image.
 
-## Restore a patch
+## Code, weights and data
 
-Use Python 3.10 or newer. Install a PyTorch build for your hardware, then install the remaining packages from the repository root.
+| Resource | Contents | Download size |
+|---|---|---:|
+| [Pretrained weights on Hugging Face](https://huggingface.co/p66134161/EJDIR-Net-Models) | Five PyTorch checkpoints | 408.5 MB |
+| [ray_trac on Hugging Face](https://huggingface.co/datasets/p66134161/EJDIR-Net-Dataset) | 95,400 paired patches, line-wise labels and the geographic split | 27.54 GB |
+
+All three repositories are currently private. Use a GitHub account with access to this repository and a Hugging Face account with read access to the resources you need.
+
+## Set up the environment
+
+Clone the repository and create a virtual environment with Python 3.10 or newer.
+
+```sh
+git clone https://github.com/P66134161/EJDIR-Net.git
+cd EJDIR-Net
+python -m venv .venv
+```
+
+Activate it with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. For GPU training, install the PyTorch build for your CUDA environment first. Run the remaining commands from the repository root with the environment active.
 
 ```sh
 python -m pip install -r requirements.txt
+hf auth login
 ```
 
-Place `ejdir_net.pth` in `checkpoints/` or point `--weights` to the directory containing the checkpoint. Supply a single 512 × 512 grayscale TIFF with 8-bit samples.
+## Restore one patch
+
+For your own image, supply a 512 × 512 single-channel, 8-bit TIFF. This command downloads the EJDIR-Net checkpoint automatically. No training data or telemetry is required.
 
 ```sh
-python inference.py --input patch.tif --model ejdir_net
+python inference.py --input patch.tif --model ejdir_net --repo-id p66134161/EJDIR-Net-Models
 ```
 
-This writes `runs/inference/patch_ejdir_net.tif` and `patch_ejdir_net_increments.npy`. The array has 512 rows, one per scan line, with roll and pitch increments in radians. The saved image is clipped and rounded to 8 bits. CUDA is selected when available. Use `--device cpu` to run on the CPU.
+To try a dataset example, download and extract one archive, then restore a single patch.
 
-For weights hosted on Hugging Face, supply `--repo-id OWNER/MODEL_REPO` or set `EJDIR_MODEL_REPO`. The loader tries local files first and checks downloads against [the checkpoint digests](configs/weights.json).
+```sh
+hf download p66134161/EJDIR-Net-Dataset jitter_1.3m.zip --repo-type dataset --local-dir ../ejdir-archives
+python -m zipfile -e ../ejdir-archives/jitter_1.3m.zip dataset
+python inference.py --input dataset/ray_trac/jitter_1.3m/PAN_250_0_jitter.tif --model ejdir_net --repo-id p66134161/EJDIR-Net-Models
+```
+
+The example produces two files under `runs/inference/`.
+
+- `PAN_250_0_jitter_ejdir_net.tif` is the restored patch, clipped and rounded to 8 bits.
+- `PAN_250_0_jitter_ejdir_net_increments.npy` is a 512 × 2 array of roll and pitch increments in radians, one pair per scan line.
+
+CUDA is selected when available. Use `--device cpu` for CPU inference or `--output PATH` to change the output directory.
+
+### Download weights for offline use
+
+Download all five checkpoints once, then supply the directory to `--weights`. Replace `patch.tif` with your input file.
+
+```sh
+hf download p66134161/EJDIR-Net-Models --include "*.pth" --local-dir checkpoints
+python inference.py --model all --input patch.tif --weights checkpoints
+```
+
+The loader looks for local weights first. When it downloads a missing file through `--repo-id` or `EJDIR_MODEL_REPO`, it verifies the [SHA-256 digest](configs/weights.json). DeepVibes predicts increments only. ResUNet-a produces a restored image only.
+
+## Prepare the full dataset
+
+Training and split evaluation require all 16 archives. Allow about 56 GB for the archives and extracted data together. The following commands use the same archive directory as the single-patch example.
+
+```sh
+hf download p66134161/EJDIR-Net-Dataset --repo-type dataset --include "*.zip" --local-dir ../ejdir-archives
+```
+
+Run the following in a Python session from the repository root.
+
+```python
+from pathlib import Path
+from zipfile import ZipFile
+
+archives = Path("../ejdir-archives")
+names = ["stable"] + [f"jitter_{i / 10:.1f}m" for i in range(1, 16)]
+for name in names:
+    with ZipFile(archives / f"{name}.zip") as archive:
+        archive.extractall("dataset")
+```
+
+The loader expects `dataset/ray_trac/stable/` and `dataset/ray_trac/jitter_0.1m/` through `jitter_1.5m/`. If you extract elsewhere, pass the directory containing these 16 folders to `--data`. The bundled [split table](dataset/split.csv) assigns 68,760 pairs to training, 7,560 to validation and 19,080 to testing. See the [dataset guide](dataset/README.md) for file formats and units.
+
+## Train
+
+Train EJDIR-Net from scratch on the full dataset. The [default configuration](configs/ejdir_net.yaml) uses a batch size of four and accumulates gradients over two batches per update.
+
+```sh
+python train.py --config configs/ejdir_net.yaml --data dataset/ray_trac --output runs
+```
+
+The run creates `runs/ejdir_net/ejdir_net.csv` and `runs/ejdir_net/ejdir_net.pth`. Use a fresh `--output` parent if the model directory already exists. To restore a patch with your own checkpoint, run
+
+```sh
+python inference.py --input patch.tif --model ejdir_net --weights runs/ejdir_net --output runs/restored
+```
+
+To train a comparison model, substitute `configs/ijc_net.yaml`, `configs/restore_gan.yaml`, `configs/resunet_a.yaml` or `configs/deepvibes.yaml` for the EJDIR-Net configuration.
+
+EJDIR-Net trains the encoder and jitter estimator first, then the residual decoder, then the full network. Each stage starts from the preceding selected weights. The encoder uses the lowest validation loss. During decoder and joint training, a checkpoint replaces the current best when PSNR and SSIM both hold or improve and at least one improves.
+
+[Training histories](history/) combine the original epoch records into one CSV per model. Epoch numbers restart at each stage. The critic loss applies to RestoreGAN. PSNR and SSIM in these logs are validation metrics for EJDIR-Net checkpoint selection. The displacement penalty contributes only to the training objective.
 
 ## Compare models
 
-Follow the [dataset instructions](dataset/README.md) to extract the paired data. The default root is `dataset/ray_trac`. To use another location, pass `--data` with the path to `ray_trac`.
+After extracting all 16 archives and downloading the five checkpoints, run
 
 ```sh
-python inference.py --model all --split test --weights checkpoints
+python inference.py --model all --split test --data dataset/ray_trac --weights checkpoints
 ```
 
-The command writes one `runs/inference/comparison.csv`. Use `--model all --input patch.tif` for individual predictions.
+This writes `runs/inference/comparison.csv`. For a single method, replace `all` with its configuration name, such as `ejdir_net`.
 
 The [recorded comparison](outputs/comparison.csv) covers 19,080 held-out patches. All methods use the same geographic split. The input row uses zero angular increments and the degraded image. A dash indicates an output the method does not produce.
 
@@ -44,18 +129,6 @@ The [recorded comparison](outputs/comparison.csv) covers 19,080 held-out patches
 | **EJDIR-Net** | **0.0108** | **0.0111** | **0.0149** | **33.75** | **0.9321** |
 
 Metrics are averaged per patch. Image scores use floating-point predictions before clipping, with a reference range of 1. Angular errors measure increments between consecutive lines. Device, precision and batch size can affect the last digits.
-
-## Train
-
-```sh
-python train.py --config configs/ejdir_net.yaml
-```
-
-Choose a [configuration](configs/) by model name. The other configurations are `ijc_net`, `restore_gan`, `resunet_a` and `deepvibes`. Each run writes one epoch log and one selected checkpoint under `runs/<model>/`. Use a fresh `--output` directory for each new run. To use the trained model, pass its directory to `inference.py --weights`.
-
-EJDIR-Net trains the encoder and jitter estimator first, then the residual decoder, then the full network. Each stage starts from the preceding selected weights. The encoder uses the lowest validation loss. During decoder and joint training, a checkpoint replaces the current best when PSNR and SSIM both hold or improve and at least one improves.
-
-[Training histories](history/) combine the original epoch records into one CSV per model. Epoch numbers restart at each stage. The critic loss applies to RestoreGAN. PSNR and SSIM in these logs are validation metrics for EJDIR-Net checkpoint selection. The displacement penalty contributes only to the training objective.
 
 ## Related implementations
 
