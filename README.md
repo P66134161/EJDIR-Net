@@ -11,7 +11,7 @@ EJDIR-Net takes one panchromatic patch and estimates line-to-line changes in rol
 | [Pretrained weights on Hugging Face](https://huggingface.co/p66134161/EJDIR-Net-Models) | Five PyTorch checkpoints | 408.5 MB |
 | [ray_trac on Hugging Face](https://huggingface.co/datasets/p66134161/EJDIR-Net-Dataset) | 95,400 paired patches, line-wise labels and the geographic split | 27.54 GB |
 
-All three repositories are currently private. Use a GitHub account with access to this repository and a Hugging Face account with read access to the resources you need.
+The code, weights and dataset are public. You can clone this repository and download the files without signing in.
 
 ## Set up the environment
 
@@ -27,7 +27,6 @@ Activate it with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/b
 
 ```sh
 python -m pip install -r requirements.txt
-hf auth login
 ```
 
 ## Restore one patch
