@@ -1,0 +1,7 @@
+cff-version: 1.2.0
+message: "Please cite the software and the relevant model papers when using this implementation."
+type: software
+title: "EJDIR-Net for Pushbroom Satellite Imagery"
+authors:
+  - name: "EJDIR-Net contributors"
+repository-code: "https://github.com/P66134161/EJDIR-Net"

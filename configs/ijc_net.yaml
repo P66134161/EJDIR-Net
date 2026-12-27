@@ -1,0 +1,9 @@
+model: ijc_net
+seed: 10
+epochs: 30
+batch_size: 8
+accumulation: 1
+workers: 2
+reset_adam_at: 3
+stages:
+  joint: 0.0001

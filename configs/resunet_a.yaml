@@ -1,0 +1,8 @@
+model: resunet_a
+seed: 10
+epochs: 30
+batch_size: 2
+accumulation: 1
+workers: 2
+stages:
+  joint: 0.0001

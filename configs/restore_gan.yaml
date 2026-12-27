@@ -1,0 +1,8 @@
+model: restore_gan
+seed: 10
+epochs: 30
+batch_size: 4
+accumulation: 1
+workers: 2
+stages:
+  joint: 0.0001
