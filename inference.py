@@ -2,8 +2,6 @@
 
 import argparse
 import csv
-import hashlib
-import json
 import os
 from pathlib import Path
 
@@ -16,22 +14,18 @@ from torchmetrics.functional.image import structural_similarity_index_measure
 from dataset import DATA, ROOT, RayDataset, prepare_batch, read_image
 from geometry import SCALE
 from models import NAMES, build_model, predict
+from weights import load_weights
 
 
 def load_model(name, args):
-    """Prefer a local state dict. Verify any downloaded release against its digest."""
-    path = args.weights / f"{name}.pth"
-    if not path.is_file():
-        if not args.repo_id:
-            raise FileNotFoundError(f"Missing {path}. Supply --weights or --repo-id.")
-        from huggingface_hub import hf_hub_download
-
-        path = Path(hf_hub_download(repo_id=args.repo_id, filename=path.name))
-        expected = json.loads((ROOT / "configs/weights.json").read_text())[name]
-        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-            raise ValueError(f"The downloaded file differs from the published {name} weights.")
+    """Load both checkpoints for the paired restoration model."""
     model = build_model(name, args.device)
-    model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
+    if name == "jarnet":
+        model.prior.load_state_dict(load_weights("deepvibes", args.weights, args.repo_id))
+        network = model.restorer
+    else:
+        network = model
+    network.load_state_dict(load_weights(name, args.weights, args.repo_id))
     return model.eval()
 
 
@@ -95,7 +89,7 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     names = (
-        ("resunet_a", "ijc_net", "restore_gan", "deepvibes", "ejdir_net")
+        ("resunet_a", "ijc_net", "restore_gan", "deepvibes", "jarnet", "ejdir_net")
         if args.model == "all"
         else [args.model]
     )

@@ -1,0 +1,17 @@
+model: jarnet
+seed: 10
+workers: 2
+batch_size: 4
+crop_size: 128
+steps: 450000
+lr: 0.0003
+eta_min: 0.0000001
+weight_decay: 0.001
+clip: 0.01
+patience: 3
+min_gain: 0.005
+loss_weights:
+  image: 1.0
+  flow: 1.0
+  perceptual: 0.0001
+  fft: 0.1

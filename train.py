@@ -3,6 +3,7 @@
 import argparse
 import csv
 import math
+import os
 from pathlib import Path
 
 import torch
@@ -11,7 +12,7 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader
 from torchmetrics.functional.image import structural_similarity_index_measure
 
-from dataset import DATA, RayDataset, prepare_batch
+from dataset import DATA, ROOT, RayDataset, prepare_batch
 from losses import objective
 from models import NAMES, build_model, predict
 
@@ -176,6 +177,17 @@ def main():
     parser.add_argument("--data", type=Path, default=DATA)
     parser.add_argument("--output", type=Path, default=Path("runs"))
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument(
+        "--weights",
+        type=Path,
+        default=ROOT / "checkpoints",
+        help="Directory containing deepvibes.pth for JARNet",
+    )
+    parser.add_argument(
+        "--repo-id",
+        default=os.getenv("EJDIR_MODEL_REPO"),
+        help="Hub repository for the DeepVibes prior",
+    )
     args = parser.parse_args()
     cfg = yaml.safe_load(args.config.read_text(encoding="utf8"))
     name = cfg["model"]
@@ -185,6 +197,10 @@ def main():
     torch.manual_seed(cfg["seed"])
     model = build_model(name, device)
     directory = args.output / name
+    if name == "jarnet":
+        from train_jarnet import train_restorer
+
+        return train_restorer(model, cfg, args, device, directory)
     directory.mkdir(parents=True, exist_ok=False)
     log = directory / f"{name}.csv"
     log.write_text("stage,epoch,train_loss,val_loss,lr,critic_loss,psnr_db,ssim\n")

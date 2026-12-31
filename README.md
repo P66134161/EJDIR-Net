@@ -8,7 +8,7 @@ EJDIR-Net takes one panchromatic patch and estimates line-to-line changes in rol
 
 | Resource | Contents | Download size |
 |---|---|---:|
-| [Pretrained weights on Hugging Face](https://huggingface.co/p66134161/EJDIR-Net-Models) | Five PyTorch checkpoints | 408.5 MB |
+| [Pretrained weights on Hugging Face](https://huggingface.co/p66134161/EJDIR-Net-Models) | Six PyTorch checkpoints | 473.8 MB |
 | [ray_trac on Hugging Face](https://huggingface.co/datasets/p66134161/EJDIR-Net-Dataset) | 95,400 paired patches, line-wise labels and the geographic split | 27.54 GB |
 
 The code, weights and dataset are public. You can clone this repository and download the files without signing in.
@@ -52,9 +52,21 @@ The example produces two files under `runs/inference/`.
 
 CUDA is selected when available. Use `--device cpu` for CPU inference or `--output PATH` to change the output directory.
 
+### DeepVibes + JARNet
+
+Use `--model jarnet` for the paired Formosat-8 restoration method. The command loads both `deepvibes.pth` (epoch 16) and `jarnet.pth` (epoch 9) and writes a single restored TIFF.
+
+```sh
+python inference.py --model jarnet --repo-id p66134161/EJDIR-Net-Models --input patch.tif
+```
+
+DeepVibes estimates roll and pitch increments from the full image. For each axis we subtract the mean over lines 2–512, integrate the increments and center the trajectory. JARNet uses this motion prior to restore the image. The standalone DeepVibes row reports the angular errors.
+
+On first use, `jarnet` and `all` download the [authors’ network definition](https://github.com/naturezhanghn/EJM/blob/84a4f51663ee24499b565298f96488bfc9086cf3/basicsr/models/archs/nafcoafftflownet_arch.py) from GitHub. The loader checks the pinned SHA-256 digest before importing the module. To prepare for offline use, run the JARNet command once while online and retain the PyTorch Hub cache along with both checkpoints.
+
 ### Download weights for offline use
 
-Download all five checkpoints once, then supply the directory to `--weights`. Replace `patch.tif` with your input file.
+Download all six checkpoints once, then supply the directory to `--weights`. Replace `patch.tif` with your input file.
 
 ```sh
 hf download p66134161/EJDIR-Net-Models --include "*.pth" --local-dir checkpoints
@@ -106,9 +118,20 @@ EJDIR-Net trains the encoder and jitter estimator first, then the residual decod
 
 [Training histories](history/) combine the original epoch records into one CSV per model. Epoch numbers restart at each stage. The critic loss applies to RestoreGAN. PSNR and SSIM in these logs are validation metrics for EJDIR-Net checkpoint selection. The displacement penalty contributes only to the training objective.
 
+### Train the JARNet restorer
+
+```sh
+python train.py --config configs/jarnet.yaml --data dataset/ray_trac --repo-id p66134161/EJDIR-Net-Models
+python inference.py --model jarnet --weights runs/jarnet --repo-id p66134161/EJDIR-Net-Models --input patch.tif
+```
+
+Training freezes DeepVibes and estimates motion before sampling aligned 128 × 128 crops. The loss uses image, flow, VGG19 feature and Fourier terms. Torchvision downloads the VGG19 weights for training. Validation uses full patches and selects the lowest image MAE. The [epoch log](history/jarnet.csv) reports the step-weighted mean of the recorded training losses and the learning rate at the end of each epoch.
+
+For local training, replace `--repo-id` and its value with `--weights checkpoints` pointing to the directory containing `deepvibes.pth`. For offline inference with your trained restorer, put that same prior beside `runs/jarnet/jarnet.pth`.
+
 ## Compare models
 
-After extracting all 16 archives and downloading the five checkpoints, run
+After extracting all 16 archives and downloading the six checkpoints, run
 
 ```sh
 python inference.py --model all --split test --data dataset/ray_trac --weights checkpoints
@@ -125,6 +148,7 @@ The [recorded comparison](outputs/comparison.csv) covers 19,080 held-out patches
 | IJC-Net | 0.0209 | 0.0238 | 0.0233 | 29.59 | 0.8450 |
 | RestoreGAN | 0.0377 | 0.0439 | 0.0259 | 28.58 | 0.8125 |
 | DeepVibes | 0.0244 | 0.0249 | — | — | — |
+| DeepVibes + JARNet | — | — | 0.0228 | 29.68 | 0.8523 |
 | **EJDIR-Net** | **0.0108** | **0.0111** | **0.0149** | **33.75** | **0.9321** |
 
 Metrics are averaged per patch. Image scores use floating-point predictions before clipping, with a reference range of 1. Angular errors measure increments between consecutive lines. Device, precision and batch size can affect the last digits.
@@ -137,6 +161,7 @@ The comparison models are project adaptations for this single-channel benchmark.
 - **RestoreGAN** · Wang et al. (2021). Jitter Detection and Image Restoration Based on Generative Adversarial Networks in Satellite Images. *Sensors*, 21, 4693.
 - **ResUNet-a** · Diakogiannis et al. (2020). ResUNet-a: A Deep Learning Framework for Semantic Segmentation of Remotely Sensed Data. *ISPRS Journal of Photogrammetry and Remote Sensing*, 162, 94–114.
 - **DeepVibes** · Nguyen, de Vieilleville and Weiss (2024). DeepVibes: Correcting Microvibrations in Satellite Imaging With Pushbroom Cameras. *IEEE TGRS*, 62.
+- **JARNet** · Zhang et al. (2025). [Jitter-Aware Restoration With Equivalent Jitter Model for Remote Sensing Push-Broom Image](https://doi.org/10.1109/TGRS.2025.3529671). [Author repository](https://github.com/naturezhanghn/EJM).
 
 ## License
 

@@ -1,4 +1,4 @@
-"""Training objectives for the five single-image methods."""
+"""Objectives for EJDIR-Net and the single-network baselines."""
 
 from torch.nn import functional as F
 
